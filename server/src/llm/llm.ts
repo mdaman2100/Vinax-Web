@@ -1,20 +1,26 @@
 import { z } from 'zod';
 import { env, useMockLlm } from '../env.js';
 
+const actionItemInputSchema = z
+  .object({
+    task: z.string().min(1).max(300),
+    owner: z.string().min(1).max(80).optional(),
+    owner_name: z.string().min(1).max(80).optional(),
+    owner_email: z.string().email().nullable().optional().catch(null),
+    due: z.string().max(80).nullable().default(null)
+  })
+  .transform((a) => ({
+    task: a.task,
+    owner: (a.owner_name || a.owner || 'Unassigned').trim() || 'Unassigned',
+    owner_email: a.owner_email ?? null,
+    due: a.due ?? null
+  }));
+
 export const notesSchema = z.object({
   title: z.string().min(1).max(120),
   summary: z.string().min(1).max(4000),
   decisions: z.array(z.string().min(1).max(300)).max(20).default([]),
-  action_items: z
-    .array(
-      z.object({
-        task: z.string().min(1).max(300),
-        owner: z.string().min(1).max(80).default('Unassigned'),
-        due: z.string().max(80).nullable().default(null)
-      })
-    )
-    .max(30)
-    .default([]),
+  action_items: z.array(actionItemInputSchema).max(30).default([]),
   topics: z.array(z.string().min(1).max(60)).max(12).default([])
 });
 

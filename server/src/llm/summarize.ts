@@ -2,6 +2,7 @@ import { toPublicFull, type MeetingPatch, type Repository, type SegmentRow, type
 import { useMockLlm } from '../env.js';
 import { loadSample, loadSampleNotes } from '../stt/mock.js';
 import { labelForSpeaker } from '../stt/speaker.js';
+import { sendIndividualTaskEmail } from '../utils/email.js';
 import { LlmError, llmJson, notesSchema, type MeetingNotes } from './llm.js';
 import {
   MAP_SYSTEM,
@@ -10,7 +11,8 @@ import {
   buildTranscriptText,
   mapUserPrompt,
   notesUserPrompt,
-  reduceUserPrompt
+  reduceUserPrompt,
+  type Participant
 } from './prompts.js';
 
 const CHAR_BUDGET = 48_000; // ~12k tokens
@@ -25,6 +27,21 @@ function parseNotes(value: unknown): MeetingNotes {
     );
   }
   return parsed.data;
+}
+
+function matchParticipantEmail(ownerName: string, participants: Participant[]): string | null {
+  if (participants.length === 0) return null;
+  const clean = ownerName.trim().toLowerCase();
+  if (!clean || clean === 'unassigned') return null;
+
+  const exact = participants.find((p) => p.name.trim().toLowerCase() === clean);
+  if (exact) return exact.email;
+
+  const partial = participants.find((p) => {
+    const pLow = p.name.trim().toLowerCase();
+    return pLow.includes(clean) || clean.includes(pLow.split(/\s+/)[0] ?? '');
+  });
+  return partial ? partial.email : null;
 }
 
 function chunkTranscript(
@@ -60,11 +77,24 @@ export function buildFallbackNotes(
   existingTitle: string,
   segments: SegmentRow[],
   names: Record<string, string>,
-  sourceMode: SourceMode
+  sourceMode: SourceMode,
+  participants: Participant[] = []
 ): MeetingNotes {
   const sample = loadSample();
   if (segments.length > 0 && segments[0].text === sample.lines[0]?.text) {
-    return notesSchema.parse(loadSampleNotes());
+    const parsed = notesSchema.parse(loadSampleNotes());
+    if (participants.length > 0) {
+      parsed.action_items = parsed.action_items.map((a, idx) => {
+        const matched = matchParticipantEmail(a.owner, participants);
+        const mapped = participants[idx % participants.length];
+        return {
+          ...a,
+          owner: matched ? a.owner : mapped?.name ?? a.owner,
+          owner_email: matched ?? mapped?.email ?? null
+        };
+      });
+    }
+    return parsed;
   }
 
   const speakers = Array.from(
@@ -90,7 +120,12 @@ export function buildFallbackNotes(
         lower
       )
     ) {
-      actionItems.push({ task: t.slice(0, 200), owner: who, due: null });
+      actionItems.push({
+        task: t.slice(0, 200),
+        owner: who,
+        owner_email: matchParticipantEmail(who, participants),
+        due: null
+      });
     }
   }
 
@@ -121,26 +156,38 @@ async function summarizeTranscript(
   names: Record<string, string>,
   sourceMode: SourceMode,
   language: string,
-  outputLanguage?: string
+  outputLanguage?: string,
+  participants: Participant[] = []
 ): Promise<MeetingNotes> {
   const transcript = buildTranscriptText(segments, names, sourceMode);
   if (transcript.length <= CHAR_BUDGET) {
-    return llmJson(NOTES_SYSTEM, notesUserPrompt(transcript, language, outputLanguage), parseNotes);
+    return llmJson(
+      NOTES_SYSTEM,
+      notesUserPrompt(transcript, language, outputLanguage, participants),
+      parseNotes
+    );
   }
 
   const chunks = chunkTranscript(segments, names, sourceMode);
   const partials: MeetingNotes[] = [];
   for (const chunk of chunks) {
-    partials.push(await llmJson(MAP_SYSTEM, mapUserPrompt(chunk, language), parseNotes));
+    partials.push(
+      await llmJson(MAP_SYSTEM, mapUserPrompt(chunk, language, participants), parseNotes)
+    );
   }
-  return llmJson(REDUCE_SYSTEM, reduceUserPrompt(partials, outputLanguage), parseNotes);
+  return llmJson(
+    REDUCE_SYSTEM,
+    reduceUserPrompt(partials, outputLanguage, participants),
+    parseNotes
+  );
 }
 
 export async function generateAndSaveNotes(
   repo: Repository,
   meetingId: string,
   outputLanguage: string | undefined,
-  emit: EmitFn
+  emit: EmitFn,
+  participants: Participant[] = []
 ): Promise<void> {
   try {
     await repo.updateMeeting(meetingId, { status: 'processing', llmError: null });
@@ -161,7 +208,13 @@ export async function generateAndSaveNotes(
         topics: []
       });
     } else if (useMockLlm()) {
-      notes = buildFallbackNotes(meeting.title, segments, meeting.speakerNames, meeting.sourceMode);
+      notes = buildFallbackNotes(
+        meeting.title,
+        segments,
+        meeting.speakerNames,
+        meeting.sourceMode,
+        participants
+      );
     } else {
       try {
         notes = await summarizeTranscript(
@@ -169,7 +222,8 @@ export async function generateAndSaveNotes(
           meeting.speakerNames,
           meeting.sourceMode,
           meeting.language,
-          outputLanguage
+          outputLanguage,
+          participants
         );
       } catch (llmErr) {
         const reason = llmErr instanceof Error ? llmErr.message : 'LLM error';
@@ -178,7 +232,13 @@ export async function generateAndSaveNotes(
           type: 'notice',
           message: 'LLM API failed — shifted automatically to fallback notes.'
         });
-        notes = buildFallbackNotes(meeting.title, segments, meeting.speakerNames, meeting.sourceMode);
+        notes = buildFallbackNotes(
+          meeting.title,
+          segments,
+          meeting.speakerNames,
+          meeting.sourceMode,
+          participants
+        );
       }
     }
 
@@ -204,6 +264,40 @@ export async function generateAndSaveNotes(
           due: a.due ?? null
         }))
       );
+    }
+
+    // Dispatch individualized task emails strictly to registered assignees
+    if (participants.length > 0 && notes.action_items.length > 0) {
+      const dateStr = new Date(meeting.createdAt).toLocaleDateString();
+      const summarySnippet =
+        notes.summary.length > 300 ? `${notes.summary.slice(0, 300)}...` : notes.summary;
+      const finalTitle = patch.title ?? meeting.title;
+      let dispatched = 0;
+      let lastMode: 'smtp' | 'mock' = 'mock';
+
+      for (const item of notes.action_items) {
+        const targetEmail = item.owner_email ?? matchParticipantEmail(item.owner, participants);
+        if (!targetEmail) continue;
+        const result = await sendIndividualTaskEmail({
+          toEmail: targetEmail,
+          recipientName: item.owner,
+          meetingTitle: finalTitle,
+          meetingDate: dateStr,
+          summarySnippet,
+          task: { task: item.task, due: item.due }
+        });
+        if (result.ok) {
+          dispatched += 1;
+          lastMode = result.mode;
+        }
+      }
+
+      if (dispatched > 0) {
+        emit({
+          type: 'notice',
+          message: `Dispatched ${dispatched} individualized task email${dispatched === 1 ? '' : 's'} (${lastMode === 'smtp' ? 'SMTP' : 'console mock'}).`
+        });
+      }
     }
 
     const full = await repo.getMeetingFull(meetingId);

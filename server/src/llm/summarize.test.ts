@@ -44,7 +44,28 @@ describe('buildFallbackNotes', () => {
     expect(notes.action_items[0]).toEqual({
       task: 'I will draft the release notes tonight.',
       owner: 'Amit',
+      owner_email: null,
       due: null
     });
+  });
+
+  it('matches participant emails when roster is provided', () => {
+    const notes = buildFallbackNotes(
+      'Untitled meeting',
+      [
+        {
+          id: 1,
+          meetingId: 'm3',
+          speaker: '1',
+          text: 'I will prepare the customer onboarding deck.',
+          startMs: 0,
+          endMs: 2500
+        }
+      ],
+      { '1': 'Priya Sharma' },
+      'mic',
+      [{ name: 'Priya Sharma', email: 'priya@company.com' }]
+    );
+    expect(notes.action_items[0]?.owner_email).toBe('priya@company.com');
   });
 });

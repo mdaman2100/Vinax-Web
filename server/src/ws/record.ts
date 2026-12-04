@@ -4,6 +4,7 @@ import { getRepo } from '../db/index.js';
 import { SEED_OWNER_HASH } from '../db/types.js';
 import { createSttSession, type SttEvent, type SttSession } from '../stt/index.js';
 import { generateAndSaveNotes } from '../llm/summarize.js';
+import type { Participant } from '../llm/prompts.js';
 import { sha256Hex } from '../utils/crypto.js';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -88,6 +89,7 @@ async function handleConnection(ws: WebSocket, url: URL): Promise<void> {
   const persistAndSummarize = async (
     speakerNames: Record<string, string>,
     outputLanguage: string | undefined,
+    participants: Participant[],
     emitEvents: boolean
   ) => {
     if (ended) return;
@@ -120,9 +122,15 @@ async function handleConnection(ws: WebSocket, url: URL): Promise<void> {
     if (emitEvents) {
       send({ type: 'stopped', meetingId, segmentCount: segments.length });
     }
-    await generateAndSaveNotes(repo, meetingId, outputLanguage, (e) => {
-      if (emitEvents) send(e);
-    });
+    await generateAndSaveNotes(
+      repo,
+      meetingId,
+      outputLanguage,
+      (e) => {
+        if (emitEvents) send(e);
+      },
+      participants
+    );
   };
 
   let msgCount = 0;
@@ -164,6 +172,10 @@ async function handleConnection(ws: WebSocket, url: URL): Promise<void> {
         if (session) {
           send({ type: 'status', status: 'live' });
           return;
+        }
+        const initialNames = sanitizeNames(msg.speakerNames);
+        if (Object.keys(initialNames).length > 0) {
+          repo.updateMeeting(meetingId, { speakerNames: initialNames }).catch(() => {});
         }
         const offsetMs = Number(msg.offsetMs) || 0;
         session = createSttSession({
@@ -207,7 +219,8 @@ async function handleConnection(ws: WebSocket, url: URL): Promise<void> {
           typeof msg.outputLanguage === 'string' && msg.outputLanguage.trim().length > 0
             ? msg.outputLanguage.trim().slice(0, 30)
             : undefined;
-        void persistAndSummarize(names, outLang, true);
+        const participants = sanitizeParticipants(msg.participants);
+        void persistAndSummarize(names, outLang, participants, true);
         return;
       }
       default:
@@ -245,6 +258,21 @@ function sanitizeNames(v: unknown): Record<string, string> {
   for (const [k, val] of Object.entries(v as Record<string, unknown>)) {
     if (/^[0-9]{1,2}$/.test(k) && typeof val === 'string') {
       out[k] = val.slice(0, 40);
+    }
+  }
+  return out;
+}
+
+function sanitizeParticipants(v: unknown): Participant[] {
+  if (!Array.isArray(v)) return [];
+  const out: Participant[] = [];
+  for (const item of v.slice(0, 20)) {
+    if (!item || typeof item !== 'object') continue;
+    const rec = item as Record<string, unknown>;
+    const name = typeof rec.name === 'string' ? rec.name.trim().slice(0, 60) : '';
+    const email = typeof rec.email === 'string' ? rec.email.trim().slice(0, 120) : '';
+    if (name && /^\S+@\S+\.\S+$/.test(email)) {
+      out.push({ name, email });
     }
   }
   return out;
