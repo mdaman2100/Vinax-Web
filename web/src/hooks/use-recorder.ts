@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '@/lib/api';
 import { startAudioCapture, type AudioCaptureHandle } from '@/lib/recorder';
-import type { Highlight, SourceMode } from '@/lib/types';
+import type { Highlight, Participant, SourceMode } from '@/lib/types';
 import { useTranscriptSocket } from './use-transcript-socket';
 
 export interface RecorderOptions {
@@ -24,6 +24,7 @@ export function useRecorder({ onNavigateToNotes, onToast }: RecorderOptions) {
   const [elapsedMs, setElapsedMs] = useState(0);
   const [audioLevel, setAudioLevel] = useState(0);
   const [speakerNames, setSpeakerNames] = useState<Record<string, string>>({});
+  const [participants, setParticipants] = useState<Participant[]>([]);
   const [highlights, setHighlights] = useState<Highlight[]>([]);
 
   const elapsedRef = useRef(0);
@@ -67,14 +68,20 @@ export function useRecorder({ onNavigateToNotes, onToast }: RecorderOptions) {
     setIsPaused(false);
     pausedRef.current = false;
     await teardownCapture();
-    socket.stop(speakerNames, outputLanguage || undefined);
-  }, [isStopping, outputLanguage, socket, speakerNames, teardownCapture]);
+    socket.stop(speakerNames, outputLanguage || undefined, participants);
+  }, [isStopping, outputLanguage, participants, socket, speakerNames, teardownCapture]);
 
   const stopRef = useRef(stopRecording);
   stopRef.current = stopRecording;
 
   const startRecording = useCallback(
-    async (cfg: { title?: string; mode: SourceMode; language: string; outputLanguage?: string }) => {
+    async (cfg: {
+      title?: string;
+      mode: SourceMode;
+      language: string;
+      outputLanguage?: string;
+      participants?: Participant[];
+    }) => {
       if (isRecording || isStopping) return;
 
       let capture: AudioCaptureHandle | null = null;
@@ -101,13 +108,21 @@ export function useRecorder({ onNavigateToNotes, onToast }: RecorderOptions) {
           language: cfg.language
         });
 
+        const roster = cfg.participants ?? [];
+        const initialNames: Record<string, string> =
+          cfg.mode === 'mic_tab' ? { '1': 'Speaker 1 (You)', '2': 'Speaker 2' } : {};
+        roster.forEach((p, idx) => {
+          if (p.name.trim()) initialNames[String(idx + 1)] = p.name.trim();
+        });
+
         captureRef.current = capture;
         meetingIdRef.current = meeting.id;
         setMeetingId(meeting.id);
         setSourceMode(cfg.mode);
         setLanguage(cfg.language);
         setOutputLanguage(cfg.outputLanguage ?? '');
-        setSpeakerNames(cfg.mode === 'mic_tab' ? { '1': 'Speaker 1 (You)', '2': 'Speaker 2' } : {});
+        setParticipants(roster);
+        setSpeakerNames(initialNames);
         setHighlights([]);
         elapsedRef.current = 0;
         setElapsedMs(0);
@@ -120,6 +135,7 @@ export function useRecorder({ onNavigateToNotes, onToast }: RecorderOptions) {
           meetingId: meeting.id,
           language: cfg.language,
           mode: cfg.mode,
+          initialSpeakerNames: initialNames,
           onHighlightSaved: (h) => setHighlights((prev) => [...prev, h]),
           onSummaryDone: () => {
             setIsStopping(false);
@@ -210,6 +226,7 @@ export function useRecorder({ onNavigateToNotes, onToast }: RecorderOptions) {
     lines: socket.lines,
     interim: socket.interim,
     speakerNames,
+    participants,
     highlights,
     setOutputLanguage,
     startRecording,

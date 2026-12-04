@@ -12,9 +12,11 @@ import {
   Radio,
   Square,
   Star,
+  Users,
   X
 } from 'lucide-react';
 import { ConsentModal } from '@/components/recording/consent-modal';
+import { ParticipantJoinModal } from '@/components/recording/participant-join-modal';
 import { SpeakerNamesEditor } from '@/components/recording/speaker-names-editor';
 import { TranscriptView } from '@/components/recording/transcript-view';
 import { useToast } from '@/components/toast';
@@ -23,7 +25,7 @@ import { useRecordingState } from '@/hooks/use-recording-state';
 import { LANGUAGES, OUTPUT_LANGUAGES } from '@/lib/constants';
 import { hasSeenHelp, markHelpSeen } from '@/lib/owner-token';
 import { fmtClock } from '@/lib/time';
-import type { SourceMode } from '@/lib/types';
+import type { Participant, SourceMode } from '@/lib/types';
 
 const MODE_OPTIONS: Array<{
   id: SourceMode;
@@ -61,6 +63,7 @@ export default function RecordPage() {
     lines,
     interim,
     speakerNames,
+    participants,
     highlights,
     outputLanguage,
     setOutputLanguage,
@@ -75,6 +78,8 @@ export default function RecordPage() {
   const [mode, setMode] = useState<SourceMode>('mic');
   const [title, setTitle] = useState('');
   const [language, setLanguage] = useState('en');
+  const [joinOpen, setJoinOpen] = useState(false);
+  const [pendingParticipants, setPendingParticipants] = useState<Participant[]>([]);
   const [consentOpen, setConsentOpen] = useState(false);
   const [starting, setStarting] = useState(false);
   const [highlightNote, setHighlightNote] = useState('');
@@ -119,6 +124,12 @@ export default function RecordPage() {
     return Array.from(set).sort((a, b) => a - b);
   }, [activeMode, interim, isRecording, lines, mode]);
 
+  const handleJoinConfirmed = (roster: Participant[]) => {
+    setPendingParticipants(roster);
+    setJoinOpen(false);
+    setConsentOpen(true);
+  };
+
   const handleConfirmConsent = async () => {
     setConsentOpen(false);
     setStarting(true);
@@ -127,7 +138,8 @@ export default function RecordPage() {
         title: title.trim() || undefined,
         mode,
         language,
-        outputLanguage
+        outputLanguage,
+        participants: pendingParticipants
       });
     } catch (err) {
       pushToast(err instanceof Error ? err.message : 'Unable to start capture.', 'error');
@@ -304,14 +316,14 @@ export default function RecordPage() {
               variant="primary"
               size="lg"
               disabled={starting}
-              onClick={() => setConsentOpen(true)}
+              onClick={() => setJoinOpen(true)}
             >
               {starting ? (
                 <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
               ) : (
-                <Mic className="h-4 w-4" aria-hidden="true" />
+                <Users className="h-4 w-4" aria-hidden="true" />
               )}
-              {starting ? 'Starting…' : 'Start recording'}
+              {starting ? 'Starting…' : 'Enter Participants & Start'}
             </Button>
           </div>
         </Card>
@@ -377,44 +389,58 @@ export default function RecordPage() {
           </div>
 
           {!isStopping && (
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-t border-slate-200 dark:border-slate-800 pt-3">
-              <SpeakerNamesEditor
-                speakerIndices={speakerIndices}
-                speakerNames={speakerNames}
-                sourceMode={activeMode}
-                onRename={renameSpeaker}
-              />
-
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  addHighlight(highlightNote);
-                  setHighlightNote('');
-                }}
-                className="flex items-center gap-1.5"
-              >
-                <label htmlFor="highlight-note-input" className="sr-only">
-                  Highlight note (optional)
-                </label>
-                <input
-                  id="highlight-note-input"
-                  type="text"
-                  value={highlightNote}
-                  onChange={(e) => setHighlightNote(e.target.value)}
-                  placeholder="Highlight note…"
-                  maxLength={100}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' && (e.nativeEvent.isComposing || e.keyCode === 229)) {
-                      e.preventDefault();
-                    }
-                  }}
-                  className="h-8 w-40 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 text-xs"
+            <div className="space-y-3 border-t border-slate-200 dark:border-slate-800 pt-3">
+              {participants.length > 0 && (
+                <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                  <span className="font-medium text-slate-500 dark:text-slate-400 mr-1">
+                    Task email roster:
+                  </span>
+                  {participants.map((p) => (
+                    <Badge key={p.email} tone="indigo">
+                      {p.name} ({p.email})
+                    </Badge>
+                  ))}
+                </div>
+              )}
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <SpeakerNamesEditor
+                  speakerIndices={speakerIndices}
+                  speakerNames={speakerNames}
+                  sourceMode={activeMode}
+                  onRename={renameSpeaker}
                 />
-                <Button type="submit" variant="secondary" size="sm" title="Shortcut: H">
-                  <Star className="h-3.5 w-3.5 text-amber-500" aria-hidden="true" />
-                  Highlight (H)
-                </Button>
-              </form>
+
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    addHighlight(highlightNote);
+                    setHighlightNote('');
+                  }}
+                  className="flex items-center gap-1.5"
+                >
+                  <label htmlFor="highlight-note-input" className="sr-only">
+                    Highlight note (optional)
+                  </label>
+                  <input
+                    id="highlight-note-input"
+                    type="text"
+                    value={highlightNote}
+                    onChange={(e) => setHighlightNote(e.target.value)}
+                    placeholder="Highlight note…"
+                    maxLength={100}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' && (e.nativeEvent.isComposing || e.keyCode === 229)) {
+                        e.preventDefault();
+                      }
+                    }}
+                    className="h-8 w-40 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 text-xs"
+                  />
+                  <Button type="submit" variant="secondary" size="sm" title="Shortcut: H">
+                    <Star className="h-3.5 w-3.5 text-amber-500" aria-hidden="true" />
+                    Highlight (H)
+                  </Button>
+                </form>
+              </div>
             </div>
           )}
 
@@ -439,6 +465,12 @@ export default function RecordPage() {
           )}
         </Card>
       )}
+
+      <ParticipantJoinModal
+        open={joinOpen}
+        onCancel={() => setJoinOpen(false)}
+        onConfirm={handleJoinConfirmed}
+      />
 
       <ConsentModal
         open={consentOpen}

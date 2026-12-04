@@ -1,11 +1,12 @@
 import { createContext, useContext } from 'react';
-import type { ConnectionStatus, Highlight, LiveLine, SourceMode } from '@/lib/types';
+import type { ConnectionStatus, Highlight, LiveLine, Participant, SourceMode } from '@/lib/types';
 
 export interface StartRecordingConfig {
   title?: string;
   mode: SourceMode;
   language: string;
   outputLanguage?: string;
+  participants?: Participant[];
 }
 
 export interface RecordingContextValue {
@@ -23,6 +24,7 @@ export interface RecordingContextValue {
   lines: LiveLine[];
   interim: LiveLine | null;
   speakerNames: Record<string, string>;
+  participants: Participant[];
   highlights: Highlight[];
   setOutputLanguage: (lang: string) => void;
   startRecording: (cfg: StartRecordingConfig) => Promise<void>;

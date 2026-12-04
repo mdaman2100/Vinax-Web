@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { WS_URL } from '@/lib/constants';
 import { getOwnerToken } from '@/lib/owner-token';
-import type { ConnectionStatus, Highlight, LiveLine, Meeting, SourceMode } from '@/lib/types';
+import type { ConnectionStatus, Highlight, LiveLine, Meeting, Participant, SourceMode } from '@/lib/types';
 
 export interface SocketConnectParams {
   meetingId: string;
   language: string;
   mode: SourceMode;
+  initialSpeakerNames?: Record<string, string>;
   onSummaryDone?: (meeting: Meeting | null) => void;
   onSummaryFailed?: (message: string) => void;
   onHighlightSaved?: (highlight: Highlight) => void;
@@ -81,7 +82,13 @@ export function useTranscriptSocket() {
 
     ws.onopen = () => {
       reconnectAttemptRef.current = 0;
-      ws.send(JSON.stringify({ type: 'start', offsetMs: lastEndMsRef.current }));
+      ws.send(
+        JSON.stringify({
+          type: 'start',
+          offsetMs: lastEndMsRef.current,
+          speakerNames: p.initialSpeakerNames ?? {}
+        })
+      );
       setStatus('live');
 
       // Flush buffered audio from reconnect window
@@ -234,13 +241,17 @@ export function useTranscriptSocket() {
   }, []);
 
   const stop = useCallback(
-    (speakerNames: Record<string, string>, outputLanguage?: string) => {
+    (
+      speakerNames: Record<string, string>,
+      outputLanguage?: string,
+      participants: Participant[] = []
+    ) => {
       intentionallyClosedRef.current = true;
       clearReconnectTimer();
       setStatus('stopping');
       const ws = wsRef.current;
       if (ws && ws.readyState === WebSocket.OPEN) {
-        ws.send(JSON.stringify({ type: 'stop', speakerNames, outputLanguage }));
+        ws.send(JSON.stringify({ type: 'stop', speakerNames, outputLanguage, participants }));
       } else {
         setStatus('idle');
         paramsRef.current?.onSummaryFailed?.('Connection closed before stop.');

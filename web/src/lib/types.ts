@@ -2,6 +2,11 @@ export type SourceMode = 'mic' | 'tab' | 'mic_tab';
 export type MeetingStatus = 'recording' | 'processing' | 'ready' | 'failed';
 export type ConnectionStatus = 'idle' | 'connecting' | 'live' | 'reconnecting' | 'paused' | 'stopping';
 
+export interface Participant {
+  name: string;
+  email: string;
+}
+
 export interface Meeting {
   id: string;
   title: string;
