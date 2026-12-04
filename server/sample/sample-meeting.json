@@ -1,0 +1,39 @@
+{
+  "title": "Vinxa Pilot Pricing Discussion",
+  "language": "en",
+  "notes": {
+    "title": "Vinxa Pilot Pricing Discussion",
+    "summary": "Priya and Amit finalized the pilot pricing for Vinxa Live. They agreed to launch a two-week pilot with five enterprise customers at a flat intro price of fifteen thousand rupees per month, and to track weekly active usage as the pilot success metric. Amit owns the pricing one-pager and the usage dashboard; Priya will prepare onboarding and share both in Slack by Friday.",
+    "decisions": [
+      "Launch a two-week pilot with five enterprise customers",
+      "Use flat intro pricing of ₹15,000 per month instead of per-seat",
+      "Track weekly active usage as the pilot success metric",
+      "Review pilot feedback on the 18th and decide on GA pricing"
+    ],
+    "action_items": [
+      { "task": "Draft the pilot pricing one-pager", "owner": "Amit", "due": "Thursday" },
+      { "task": "Prepare customer onboarding checklist", "owner": "Priya", "due": "Friday" },
+      { "task": "Set up the weekly active usage dashboard", "owner": "Amit", "due": "Next Monday" },
+      { "task": "Share pricing and onboarding docs in the Slack channel", "owner": "Priya", "due": "Friday" }
+    ],
+    "topics": ["pricing", "pilot", "enterprise customers", "usage metrics", "billing"]
+  },
+  "lines": [
+    { "speaker": 1, "text": "Okay, let's quickly lock the pilot pricing for Vinxa Live before the demo on Friday." },
+    { "speaker": 2, "text": "Sure. My suggestion is we keep it simple: a flat intro price instead of per-seat billing." },
+    { "speaker": 1, "text": "Agreed. Per-seat confuses enterprise buyers during a pilot. What number are you thinking?" },
+    { "speaker": 2, "text": "Fifteen thousand rupees per month for the pilot, all features unlocked, no usage caps." },
+    { "speaker": 1, "text": "That works. Let's commit to a two-week pilot with five enterprise customers." },
+    { "speaker": 2, "text": "And how do we measure whether the pilot is successful?" },
+    { "speaker": 1, "text": "Weekly active usage. If four of the five customers use it in week two, we go to general availability." },
+    { "speaker": 2, "text": "Makes sense. I will draft the pricing one-pager by Thursday so sales can react." },
+    { "speaker": 1, "text": "I will prepare the customer onboarding checklist and share both docs in the Slack channel by Friday." },
+    { "speaker": 2, "text": "One more thing, we need a usage dashboard so we can actually see weekly active numbers." },
+    { "speaker": 1, "text": "Good catch. Can you own the dashboard setup?" },
+    { "speaker": 2, "text": "Yes, I will have the weekly active usage dashboard running by next Monday." },
+    { "speaker": 1, "text": "Perfect. Let's also decide the review date now so it does not slip." },
+    { "speaker": 2, "text": "Let's review pilot feedback on the 18th and make the GA pricing decision then." },
+    { "speaker": 1, "text": "Done. So to summarize: flat fifteen K pilot, five customers, two weeks, review on the 18th." },
+    { "speaker": 2, "text": "That's it. I'll send the one-pager and the dashboard link once they're ready." }
+  ]
+}
